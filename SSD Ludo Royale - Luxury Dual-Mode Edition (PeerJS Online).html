@@ -1,0 +1,970 @@
+<!-- ... existing code ... -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SSD LUDO ROYALE — Luxury Dual-Mode Edition</title>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+    <style>
+        :root {
+            --bg-obsidian: #0D0E10;
+<!-- ... existing code ... -->
+            <div id="onlineEntryBox">
+                <div class="section-row">
+                    <span class="micro-label">Your Display Name</span>
+                    <span class="status-pill">
+                        <span id="cloudStatusDot" class="status-dot"></span>
+                        <span id="cloudStatusText">Connecting...</span>
+                    </span>
+                </div>
+                <div class="field-box" style="margin-bottom:14px;">
+                    <input type="text" id="onlinePlayerName" class="editorial-input" placeholder="Enter your name..." maxlength="14" value="Raja">
+                </div>
+
+                <button id="createOnlineRoomBtn" type="button" class="font-editorial btn-gold" style="margin-bottom:14px;">
+                    Create Private Room
+                </button>
+
+                <div style="text-align:center;font-size:10px;color:#6B7280;letter-spacing:0.2em;margin-bottom:12px;">OR JOIN WITH 6-DIGIT CODE</div>
+
+                <div style="display:flex;gap:8px;margin-bottom:8px;">
+                    <div class="field-box" style="flex:1;margin-bottom:0;">
+                        <input type="text" id="joinRoomCodeInput" class="editorial-input" placeholder="6-DIGIT CODE" maxlength="6" style="text-transform:uppercase;letter-spacing:0.22em;text-align:center;font-family:monospace;">
+                    </div>
+                    <button id="joinOnlineRoomBtn" type="button" class="btn-outline-gold" style="width:auto;padding:0 18px;">
+                        Join
+                    </button>
+                </div>
+                <p id="onlineErrorMsg" style="font-size:11px;color:#F87171;min-height:16px;text-align:center;margin-top:4px;"></p>
+            </div>
+
+            <!-- Step 2: Live Waiting Room Lobby -->
+            <div id="onlineWaitingBox" class="hidden">
+                <div class="room-code-banner">
+                    <div style="display:flex;align-items:center;justify-content:space-between;">
+                        <div>
+                            <div class="micro-label" style="font-size:9px;margin-bottom:2px;">Room Code</div>
+                            <div id="displayRoomCode" class="code-digits">000000</div>
+                        </div>
+                        <button type="button" id="copyCodeBtn" class="mini-btn">Copy Code</button>
+                    </div>
+                    <button type="button" id="shareInviteLinkBtn" class="btn-outline-gold" style="padding:8px 10px;font-size:10px;">
+                        Share WhatsApp / Invite Link
+                    </button>
+                </div>
+
+                <div class="section-row">
+                    <span class="micro-label">Connected Seats (2–4)</span>
+                    <span id="roomRoleTag" style="font-size:10px;color:#D4AF37;font-weight:700;">HOST</span>
+                </div>
+
+                <div id="onlineSlotsList"></div>
+
+                <div style="display:flex;gap:8px;">
+                    <button type="button" id="leaveRoomBtn" class="btn-outline-gold" style="width:34%;">
+                        Leave
+                    </button>
+                    <button type="button" id="startOnlineMatchBtn" class="font-editorial btn-gold" style="flex:1;">
+                        Start Match
+                    </button>
+                </div>
+                <p id="waitingHintText" style="font-size:11px;color:#9CA3AF;text-align:center;margin-top:10px;">
+                    Share the invite link or 6-digit code with friends anywhere.
+                </p>
+            </div>
+        </div>
+
+        <!-- Subtle Footer (Secret Trigger 2: Double-tap v4.0) -->
+        <div class="lobby-footer">
+            <span>Powered by SSD</span>
+            <span id="secretVersionTrigger" title="Version">v4.0</span>
+        </div>
+    </main>
+
+    <!-- ==================== 2. STEALTH SECRET MATCH DIRECTOR MODAL ==================== -->
+<!-- ... existing code ... -->
+    <!-- ==================== CORE GAME & NON-BLOCKING PEERJS WEBRTC ENGINE ==================== -->
+    <script>
+        /* ============================================================================
+           1. PEERJS WEBRTC CROSS-DEVICE MULTIPLAYER TRANSPORT + BROADCAST FALLBACK
+        ============================================================================ */
+        const PEER_PREFIX = 'ssd-ludo-royale-';
+        const PEER_CONFIG = {
+            debug: 0,
+            config: {
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' },
+                    { urls: 'stun:stun2.l.google.com:19302' }
+                ]
+            }
+        };
+
+        const ssdPeerEngine = {
+            brokerReady: false,
+            uid: 'ssd_' + Math.random().toString(36).slice(2, 10),
+            hostPeer: null,
+            guestPeer: null,
+            guestConn: null,
+            guestConnections: new Map(), // peerId -> DataConnection
+            channel: null,
+            readyQueue: [],
+
+            onBrokerReady(cb) {
+                if (this.brokerReady) cb();
+                else this.readyQueue.push(cb);
+            },
+
+            init() {
+                try {
+                    if (typeof BroadcastChannel !== 'undefined') {
+                        this.channel = new BroadcastChannel('ssd_ludo_webrtc_fallback');
+                    }
+                } catch (e) {}
+
+                let attempts = 0;
+                const checkPeerLib = () => {
+                    if (typeof window.Peer === 'function') {
+                        this.probeBroker();
+                    } else if (attempts < 40) {
+                        attempts++;
+                        setTimeout(checkPeerLib, 150);
+                    } else {
+                        this.setStatus(false, 'Local Fallback');
+                    }
+                };
+                checkPeerLib();
+            },
+
+            probeBroker() {
+                try {
+                    const probe = new window.Peer(PEER_CONFIG);
+                    const timeout = setTimeout(() => {
+                        try { probe.destroy(); } catch (e) {}
+                        if (!this.brokerReady) this.setStatus(false, 'Local Fallback');
+                    }, 7000);
+
+                    probe.on('open', () => {
+                        clearTimeout(timeout);
+                        try { probe.destroy(); } catch (e) {}
+                        this.brokerReady = true;
+                        this.setStatus(true, 'Online Ready');
+                        while (this.readyQueue.length > 0) {
+                            const fn = this.readyQueue.shift();
+                            try { fn(); } catch (e) {}
+                        }
+                    });
+
+                    probe.on('error', () => {
+                        clearTimeout(timeout);
+                        try { probe.destroy(); } catch (e) {}
+                        if (!this.brokerReady) this.setStatus(false, 'Local Fallback');
+                    });
+                } catch (e) {
+                    this.setStatus(false, 'Local Fallback');
+                }
+            },
+
+            setStatus(isOnline, text) {
+                const dot = document.getElementById('cloudStatusDot');
+                const txt = document.getElementById('cloudStatusText');
+                if (dot) dot.classList.toggle('online', isOnline);
+                if (txt) txt.textContent = text;
+            },
+
+            destroyPeers() {
+                this.guestConnections.forEach(conn => {
+                    try { conn.close(); } catch (e) {}
+                });
+                this.guestConnections.clear();
+                if (this.guestConn) {
+                    try { this.guestConn.close(); } catch (e) {}
+                    this.guestConn = null;
+                }
+                if (this.hostPeer) {
+                    try { this.hostPeer.destroy(); } catch (e) {}
+                    this.hostPeer = null;
+                }
+                if (this.guestPeer) {
+                    try { this.guestPeer.destroy(); } catch (e) {}
+                    this.guestPeer = null;
+                }
+            },
+
+            broadcastFromHost(roomState) {
+                const payload = { kind: 'ROOM_STATE', state: roomState };
+                this.guestConnections.forEach((conn, peerId) => {
+                    if (conn && conn.open) {
+                        try { conn.send(payload); } catch (e) {}
+                    } else {
+                        this.guestConnections.delete(peerId);
+                    }
+                });
+                if (this.channel && roomState && roomState.code) {
+                    try {
+                        this.channel.postMessage({ code: roomState.code, payload });
+                    } catch (e) {}
+                }
+            },
+
+            sendToHost(msg) {
+                if (this.guestConn && this.guestConn.open) {
+                    try { this.guestConn.send(msg); return true; } catch (e) {}
+                }
+                if (this.channel && onlineSession.roomCode) {
+                    try {
+                        this.channel.postMessage({ code: onlineSession.roomCode, intent: msg });
+                        return true;
+                    } catch (e) {}
+                }
+                return false;
+            }
+        };
+
+        /* ============================================================================
+           2. LUXURY RAJASTHANI VOICE & MEME AUDIO DIRECTOR
+        ============================================================================ */
+<!-- ... existing code ... -->
+        const onlineSession = {
+            active: false,
+            roomCode: null,
+            myColor: null,
+            isHost: false,
+            lastActionId: null,
+            roomData: null,
+            channelHandler: null
+        };
+
+        const rosterDefaults = [
+<!-- ... existing code ... -->
+        function buildInviteUrl(code) {
+            const base = window.location.href.split('?')[0].split('#')[0];
+            return `${base}?room=${encodeURIComponent(code)}`;
+        }
+
+        function setOnlineFeedback(text, isError = true) {
+            const errEl = document.getElementById('onlineErrorMsg');
+            if (!errEl) return;
+            errEl.style.color = isError ? '#F87171' : '#D4AF37';
+            errEl.textContent = text;
+        }
+
+        function handleHostIncomingMessage(peerId, msg) {
+            if (!onlineSession.isHost || !onlineSession.roomData || !msg) return;
+            const room = onlineSession.roomData;
+
+            if (msg.kind === 'JOIN_REQUEST') {
+                const reqUid = msg.uid || peerId;
+                const reqName = (msg.name || 'Guest').trim().slice(0, 14) || 'Guest';
+
+                let assignedColor = SEATS.find(c => room.seats[c]?.uid === reqUid);
+                if (!assignedColor) {
+                    if (room.status !== 'waiting') {
+                        const conn = ssdPeerEngine.guestConnections.get(peerId);
+                        if (conn && conn.open) conn.send({ kind: 'JOIN_REJECTED', reason: 'Match already in progress.' });
+                        return;
+                    }
+                    assignedColor = SEATS.find(c => !room.seats[c]?.occupied);
+                    if (!assignedColor) {
+                        const conn = ssdPeerEngine.guestConnections.get(peerId);
+                        if (conn && conn.open) conn.send({ kind: 'JOIN_REJECTED', reason: 'Room is full (4/4 players).' });
+                        return;
+                    }
+                    room.seats[assignedColor] = {
+                        uid: reqUid,
+                        peerId,
+                        name: reqName,
+                        isAI: false,
+                        occupied: true
+                    };
+                    room.updatedAt = Date.now();
+                } else {
+                    room.seats[assignedColor].peerId = peerId;
+                }
+
+                const conn = ssdPeerEngine.guestConnections.get(peerId);
+                if (conn && conn.open) {
+                    conn.send({ kind: 'JOIN_ACCEPTED', assignedColor, state: room });
+                }
+                renderOnlineWaitingSeats(room);
+                ssdPeerEngine.broadcastFromHost(room);
+            } else if (msg.kind === 'ROLL_DICE') {
+                if (room.status !== 'playing') return;
+                const activeColor = match.activePlayers[match.turnIdx];
+                if (msg.color === activeColor && !match.hasRolled && !match.animating) {
+                    onDiceTrigger(activeColor, false, true);
+                }
+            } else if (msg.kind === 'MOVE_TOKEN') {
+                if (room.status !== 'playing') return;
+                const activeColor = match.activePlayers[match.turnIdx];
+                if (msg.color === activeColor && match.hasRolled && !match.animating) {
+                    const valid = legalMoves(activeColor, match.rolledVal);
+                    if (valid.includes(msg.idx)) {
+                        movePawn(activeColor, msg.idx, true);
+                    }
+                }
+            }
+        }
+
+        function attachLocalBroadcastBridge(code) {
+            if (!ssdPeerEngine.channel) return;
+            if (onlineSession.channelHandler) {
+                ssdPeerEngine.channel.removeEventListener('message', onlineSession.channelHandler);
+            }
+            onlineSession.channelHandler = (ev) => {
+                if (!ev.data || ev.data.code !== code) return;
+                if (onlineSession.isHost && ev.data.intent) {
+                    handleHostIncomingMessage(ev.data.intent.uid || 'local_tab', ev.data.intent);
+                } else if (!onlineSession.isHost && ev.data.payload) {
+                    handleGuestIncomingMessage(ev.data.payload);
+                }
+            };
+            ssdPeerEngine.channel.addEventListener('message', onlineSession.channelHandler);
+        }
+
+        function handleGuestIncomingMessage(msg) {
+            if (!msg) return;
+            if (msg.kind === 'JOIN_REJECTED') {
+                setOnlineFeedback(msg.reason || 'Unable to join room.', true);
+                leaveOnlineRoom();
+                return;
+            }
+            if (msg.kind === 'JOIN_ACCEPTED') {
+                onlineSession.myColor = msg.assignedColor;
+                onlineSession.roomData = msg.state;
+                setOnlineFeedback('', false);
+                enterOnlineWaitingUI(onlineSession.roomCode);
+                if (msg.state.status === 'waiting') {
+                    renderOnlineWaitingSeats(msg.state);
+                } else {
+                    handleOnlineMatchSnapshot(msg.state);
+                }
+                return;
+            }
+            if (msg.kind === 'ROOM_STATE' && msg.state) {
+                onlineSession.roomData = msg.state;
+                if (msg.state.riggedLoser) designatedLoser = msg.state.riggedLoser;
+                if (msg.state.status === 'waiting') {
+                    renderOnlineWaitingSeats(msg.state);
+                } else if (msg.state.status === 'playing' || msg.state.status === 'ended') {
+                    handleOnlineMatchSnapshot(msg.state);
+                }
+            }
+        }
+
+        function enterOnlineWaitingUI(code) {
+            document.getElementById('onlineEntryBox').classList.add('hidden');
+            document.getElementById('onlineWaitingBox').classList.remove('hidden');
+            document.getElementById('displayRoomCode').textContent = code;
+            const seatLabel = onlineSession.myColor ? SEAT_META[onlineSession.myColor].label.toUpperCase() : 'PLAYER';
+            document.getElementById('roomRoleTag').textContent = onlineSession.isHost
+                ? `HOST · ${seatLabel}`
+                : `SEAT · ${seatLabel}`;
+        }
+
+        function createOnlineRoom(retryCount = 0) {
+            setOnlineFeedback('Creating room on WebRTC network...', false);
+            soundDirector.prime();
+            ssdPeerEngine.destroyPeers();
+
+            const playerName = document.getElementById('onlinePlayerName').value.trim() || 'Host';
+            const code = generateRoomCode();
+            const myUid = ssdPeerEngine.uid;
+
+            const initialRoom = {
+                code,
+                hostUid: myUid,
+                status: 'waiting',
+                riggedLoser: designatedLoser,
+                seats: {
+                    red:    { uid: myUid, name: playerName, isAI: false, occupied: true },
+                    green:  { uid: null,  name: 'Waiting...', isAI: false, occupied: false },
+                    yellow: { uid: null,  name: 'Waiting...', isAI: false, occupied: false },
+                    blue:   { uid: null,  name: 'Waiting...', isAI: false, occupied: false }
+                },
+                gameState: null,
+                lastAction: null,
+                updatedAt: Date.now()
+            };
+
+            const activateHostState = () => {
+                setOnlineFeedback('', false);
+                onlineSession.active = true;
+                onlineSession.roomCode = code;
+                onlineSession.myColor = 'red';
+                onlineSession.isHost = true;
+                onlineSession.roomData = initialRoom;
+                attachLocalBroadcastBridge(code);
+                enterOnlineWaitingUI(code);
+                renderOnlineWaitingSeats(initialRoom);
+            };
+
+            if (typeof window.Peer !== 'function') {
+                ssdPeerEngine.setStatus(false, 'Local Fallback');
+                activateHostState();
+                return;
+            }
+
+            try {
+                const peer = new window.Peer(PEER_PREFIX + code, PEER_CONFIG);
+                ssdPeerEngine.hostPeer = peer;
+                let opened = false;
+
+                const openTimeout = setTimeout(() => {
+                    if (!opened) {
+                        ssdPeerEngine.setStatus(false, 'Local Fallback');
+                        activateHostState();
+                    }
+                }, 8000);
+
+                peer.on('open', () => {
+                    opened = true;
+                    clearTimeout(openTimeout);
+                    ssdPeerEngine.brokerReady = true;
+                    ssdPeerEngine.setStatus(true, 'Online Ready');
+                    activateHostState();
+                });
+
+                peer.on('connection', (conn) => {
+                    ssdPeerEngine.guestConnections.set(conn.peer, conn);
+                    conn.on('data', (data) => handleHostIncomingMessage(conn.peer, data));
+                    conn.on('close', () => {
+                        ssdPeerEngine.guestConnections.delete(conn.peer);
+                        if (onlineSession.roomData && onlineSession.roomData.status === 'waiting') {
+                            SEATS.forEach(c => {
+                                if (c !== 'red' && onlineSession.roomData.seats[c]?.peerId === conn.peer) {
+                                    onlineSession.roomData.seats[c] = { uid: null, name: 'Waiting...', isAI: false, occupied: false };
+                                }
+                            });
+                            renderOnlineWaitingSeats(onlineSession.roomData);
+                            ssdPeerEngine.broadcastFromHost(onlineSession.roomData);
+                        }
+                    });
+                });
+
+                peer.on('error', (err) => {
+                    clearTimeout(openTimeout);
+                    if (err && err.type === 'unavailable-id' && retryCount < 4) {
+                        try { peer.destroy(); } catch (e) {}
+                        createOnlineRoom(retryCount + 1);
+                        return;
+                    }
+                    if (!opened) {
+                        ssdPeerEngine.setStatus(false, 'Local Fallback');
+                        activateHostState();
+                    }
+                });
+            } catch (e) {
+                ssdPeerEngine.setStatus(false, 'Local Fallback');
+                activateHostState();
+            }
+        }
+
+        function joinOnlineRoom(explicitCode = null) {
+            const inputEl = document.getElementById('joinRoomCodeInput');
+            const rawCode = (explicitCode || inputEl.value).trim().toUpperCase();
+            if (rawCode.length !== 6) {
+                setOnlineFeedback('Enter a valid 6-digit Room Code.', true);
+                return;
+            }
+
+            setOnlineFeedback('Connecting to Host...', false);
+            soundDirector.prime();
+            ssdPeerEngine.destroyPeers();
+
+            const playerName = document.getElementById('onlinePlayerName').value.trim() || 'Guest';
+            const myUid = ssdPeerEngine.uid;
+
+            onlineSession.active = true;
+            onlineSession.roomCode = rawCode;
+            onlineSession.isHost = false;
+            attachLocalBroadcastBridge(rawCode);
+
+            if (typeof window.Peer !== 'function') {
+                setOnlineFeedback('PeerJS network unavailable on this browser.', true);
+                return;
+            }
+
+            try {
+                const guestPeer = new window.Peer(PEER_CONFIG);
+                ssdPeerEngine.guestPeer = guestPeer;
+                let connected = false;
+
+                const connectTimeout = setTimeout(() => {
+                    if (!connected) {
+                        setOnlineFeedback('Host offline or invalid 6-digit code. Check code & retry.', true);
+                        leaveOnlineRoom(false);
+                    }
+                }, 12000);
+
+                guestPeer.on('open', () => {
+                    ssdPeerEngine.brokerReady = true;
+                    ssdPeerEngine.setStatus(true, 'Online Ready');
+
+                    const conn = guestPeer.connect(PEER_PREFIX + rawCode, { reliable: true });
+                    ssdPeerEngine.guestConn = conn;
+
+                    conn.on('open', () => {
+                        connected = true;
+                        clearTimeout(connectTimeout);
+                        setOnlineFeedback('Connected! Joining table...', false);
+                        conn.send({
+                            kind: 'JOIN_REQUEST',
+                            uid: myUid,
+                            name: playerName
+                        });
+                    });
+
+                    conn.on('data', (data) => handleGuestIncomingMessage(data));
+
+                    conn.on('close', () => {
+                        if (connected) {
+                            setOnlineFeedback('Disconnected from Host.', true);
+                        }
+                    });
+
+                    conn.on('error', () => {
+                        clearTimeout(connectTimeout);
+                        setOnlineFeedback('Could not reach Host. Verify the 6-digit code.', true);
+                        leaveOnlineRoom(false);
+                    });
+                });
+
+                guestPeer.on('error', (err) => {
+                    clearTimeout(connectTimeout);
+                    const msg = (err && err.type === 'peer-unavailable')
+                        ? 'Room not found. Ask Host to create room first.'
+                        : 'Connection failed. Check internet & retry.';
+                    setOnlineFeedback(msg, true);
+                    leaveOnlineRoom(false);
+                });
+            } catch (e) {
+                setOnlineFeedback('Unable to initialize connection.', true);
+                leaveOnlineRoom(false);
+            }
+        }
+
+        function renderOnlineWaitingSeats(data) {
+            const list = document.getElementById('onlineSlotsList');
+            if (!list) return;
+            list.innerHTML = '';
+            let occupiedCount = 0;
+
+            SEATS.forEach(color => {
+                const seat = data.seats[color];
+                if (seat && seat.occupied) occupiedCount++;
+                const dotColor = SEAT_META[color].hex;
+                const isMe = (color === onlineSession.myColor);
+
+                const row = document.createElement('div');
+                row.className = 'roster-item';
+                row.style.opacity = seat?.occupied ? '1' : '0.55';
+
+                let rightBadge = '';
+                if (seat?.occupied) {
+                    rightBadge = `<span class="role-toggle human">${seat.isAI ? 'AI Bot' : (isMe ? 'You' : 'Joined')}</span>`;
+                    if (onlineSession.isHost && seat.isAI) {
+                        rightBadge = `<button type="button" class="role-toggle" data-toggle-bot="${color}">Remove Bot</button>`;
+                    }
+                } else if (onlineSession.isHost) {
+                    rightBadge = `<button type="button" class="role-toggle" data-add-bot="${color}">+ Add Bot</button>`;
+                } else {
+                    rightBadge = `<span class="role-toggle">Open</span>`;
+                }
+
+                row.innerHTML = `
+                    <span style="width:11px;height:11px;border-radius:50%;background:${dotColor};flex-shrink:0;"></span>
+                    <span style="font-size:13px;font-weight:600;color:${seat?.occupied ? '#F3F4F6' : '#6B7280'};flex:1;">
+                        ${seat?.occupied ? seat.name : `${SEAT_META[color].label} · Open`}
+                    </span>
+                    ${rightBadge}
+                `;
+                list.appendChild(row);
+
+                const addBotBtn = row.querySelector('[data-add-bot]');
+                if (addBotBtn) {
+                    addBotBtn.addEventListener('click', () => {
+                        if (!onlineSession.isHost || !onlineSession.roomData) return;
+                        onlineSession.roomData.seats[color] = {
+                            uid: 'bot_' + color,
+                            name: `${SEAT_META[color].label} AI`,
+                            isAI: true,
+                            occupied: true
+                        };
+                        renderOnlineWaitingSeats(onlineSession.roomData);
+                        ssdPeerEngine.broadcastFromHost(onlineSession.roomData);
+                    });
+                }
+
+                const remBotBtn = row.querySelector('[data-toggle-bot]');
+                if (remBotBtn) {
+                    remBotBtn.addEventListener('click', () => {
+                        if (!onlineSession.isHost || !onlineSession.roomData) return;
+                        onlineSession.roomData.seats[color] = {
+                            uid: null,
+                            name: 'Waiting...',
+                            isAI: false,
+                            occupied: false
+                        };
+                        renderOnlineWaitingSeats(onlineSession.roomData);
+                        ssdPeerEngine.broadcastFromHost(onlineSession.roomData);
+                    });
+                }
+            });
+
+            const startBtn = document.getElementById('startOnlineMatchBtn');
+            const hint = document.getElementById('waitingHintText');
+            if (onlineSession.isHost) {
+                startBtn.classList.remove('hidden');
+                startBtn.disabled = occupiedCount < 2;
+                hint.textContent = occupiedCount < 2
+                    ? 'Need at least 2 players (or + Add Bot) to start.'
+                    : `${occupiedCount} players connected. Tap Start Match!`;
+            } else {
+                startBtn.classList.add('hidden');
+                hint.textContent = 'Connected! Waiting for Room Host to launch...';
+            }
+        }
+
+        function launchOnlineMatchAsHost() {
+            const data = onlineSession.roomData;
+            if (!data || !onlineSession.isHost) return;
+
+            const activePlayers = SEATS.filter(c => data.seats[c]?.occupied);
+            if (activePlayers.length < 2) return;
+
+            const configs = {};
+            const pawns = {};
+            SEATS.forEach(c => {
+                const s = data.seats[c];
+                configs[c] = {
+                    name: s?.occupied ? s.name : 'Empty',
+                    isAI: !!s?.isAI,
+                    active: !!s?.occupied
+                };
+                pawns[c] = s?.occupied ? [-1, -1, -1, -1] : [];
+            });
+
+            const initialGameState = {
+                activePlayers,
+                configs,
+                turnIdx: 0,
+                rolledVal: 6,
+                hasRolled: false,
+                sixStreak: 0,
+                pawns,
+                finishOrder: [],
+                ended: false
+            };
+
+            data.status = 'playing';
+            data.riggedLoser = designatedLoser;
+            data.gameState = initialGameState;
+            data.lastAction = { id: 'start_' + Date.now(), type: 'start' };
+            data.updatedAt = Date.now();
+
+            ssdPeerEngine.broadcastFromHost(data);
+            handleOnlineMatchSnapshot(data);
+        }
+
+        function leaveOnlineRoom(clearMessage = true) {
+            ssdPeerEngine.destroyPeers();
+            if (onlineSession.channelHandler && ssdPeerEngine.channel) {
+                ssdPeerEngine.channel.removeEventListener('message', onlineSession.channelHandler);
+                onlineSession.channelHandler = null;
+            }
+            onlineSession.active = false;
+            onlineSession.roomCode = null;
+            onlineSession.myColor = null;
+            onlineSession.isHost = false;
+            onlineSession.lastActionId = null;
+            onlineSession.roomData = null;
+
+            if (clearMessage) setOnlineFeedback('', false);
+            document.getElementById('onlineWaitingBox').classList.add('hidden');
+            document.getElementById('onlineEntryBox').classList.remove('hidden');
+            document.getElementById('arenaRoomBadge').classList.add('hidden');
+        }
+
+        function openDirectorModal() {
+<!-- ... existing code ... -->
+        function broadcastOnlineAction(actionObj) {
+            if (!onlineSession.active || !onlineSession.isHost || !onlineSession.roomData) return;
+            const snapshotMatch = {
+                activePlayers: match.activePlayers,
+                configs: match.configs,
+                turnIdx: match.turnIdx,
+                rolledVal: match.rolledVal,
+                hasRolled: match.hasRolled,
+                sixStreak: match.sixStreak,
+                pawns: match.pawns,
+                finishOrder: match.finishOrder,
+                ended: match.ended
+            };
+            onlineSession.lastActionId = actionObj.id;
+            onlineSession.roomData.status = match.ended ? 'ended' : 'playing';
+            onlineSession.roomData.gameState = snapshotMatch;
+            onlineSession.roomData.lastAction = actionObj;
+            onlineSession.roomData.updatedAt = Date.now();
+
+            ssdPeerEngine.broadcastFromHost(onlineSession.roomData);
+        }
+
+        async function handleOnlineMatchSnapshot(data) {
+            const gs = data.gameState;
+<!-- ... existing code ... -->
+        function onDiceTrigger(color, fromAI = false, fromRemoteGuest = false) {
+            if (match.ended || match.animating || match.hasRolled) return;
+            const currentColor = match.activePlayers[match.turnIdx];
+            if (color !== currentColor) return;
+
+            const cfg = match.configs[currentColor];
+            if (cfg.isAI && !fromAI) return;
+
+            if (onlineSession.active && !fromAI && !fromRemoteGuest) {
+                if (color !== onlineSession.myColor) return;
+                if (!onlineSession.isHost) {
+                    ssdPeerEngine.sendToHost({
+                        kind: 'ROLL_DICE',
+                        uid: ssdPeerEngine.uid,
+                        color
+                    });
+                    return;
+                }
+            }
+
+            match.animating = true;
+            soundDirector.diceClack();
+
+            const slot = document.getElementById(`dice-slot-${color}`);
+            if (slot) {
+                slot.classList.remove('is-rolling');
+                void slot.offsetWidth;
+                slot.classList.add('is-rolling');
+            }
+
+            const result = calculateStealthDice(color);
+            settleDiceToFace(color, result, true);
+
+            if (onlineSession.active && onlineSession.isHost) {
+                broadcastOnlineAction({
+                    id: 'roll_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                    type: 'roll',
+                    color,
+                    val: result
+                });
+            }
+
+            setTimeout(() => {
+                if (slot) slot.classList.remove('is-rolling');
+                match.rolledVal = result;
+                match.hasRolled = true;
+                match.animating = false;
+
+                if (result === 6) {
+                    soundDirector.rolledSix();
+                    match.sixStreak++;
+                } else {
+                    match.sixStreak = 0;
+                }
+
+                if (match.sixStreak >= 3) {
+                    document.getElementById('turnStatusPill').textContent = 'Triple 6 · Forfeit';
+                    match.sixStreak = 0;
+                    setTimeout(advanceTurn, 850);
+                    return;
+                }
+
+                const moves = legalMoves(color, result);
+                if (moves.length === 0) {
+                    document.getElementById('turnStatusPill').textContent = 'No Valid Move';
+                    setTimeout(advanceTurn, 800);
+                    return;
+                }
+
+                renderAllPawns(moves);
+
+                if (cfg.isAI) {
+                    setTimeout(() => {
+                        const best = pickSmartAIMove(color, moves, result);
+                        movePawn(color, best);
+                    }, 460);
+                } else if (autoAdvance && moves.length === 1 && (!onlineSession.active || color === onlineSession.myColor)) {
+                    setTimeout(() => movePawn(color, moves[0]), 280);
+                } else {
+                    document.getElementById('turnStatusPill').textContent = 'Select Pawn';
+                }
+            }, 540);
+        }
+
+        function pickSmartAIMove(color, moves, roll) {
+<!-- ... existing code ... -->
+        async function movePawn(color, idx, fromRemoteGuest = false) {
+            if (match.animating) return;
+
+            if (onlineSession.active && !fromRemoteGuest && !onlineSession.isHost) {
+                if (color !== onlineSession.myColor) return;
+                ssdPeerEngine.sendToHost({
+                    kind: 'MOVE_TOKEN',
+                    uid: ssdPeerEngine.uid,
+                    color,
+                    idx
+                });
+                return;
+            }
+
+            match.animating = true;
+
+            renderAllPawns([], `${color}-${idx}`);
+<!-- ... existing code ... -->
+                    if (onlineSession.active && onlineSession.isHost) {
+                        broadcastOnlineAction({
+                            id: 'move_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                            type: 'move',
+                            color,
+                            idx,
+                            fromStep: startStep,
+                            toStep: endStep,
+                            captured: capturedTargets
+                        });
+                    }
+                    await pause(850);
+                    concludeMatch();
+                    return;
+                }
+                extraTurn = false;
+            }
+
+            match.animating = false;
+            match.hasRolled = false;
+
+            if (!extraTurn || match.finishOrder.includes(color)) {
+                match.sixStreak = 0;
+                let guard = 0;
+                do {
+                    match.turnIdx = (match.turnIdx + 1) % match.activePlayers.length;
+                    guard++;
+                } while (match.finishOrder.includes(match.activePlayers[match.turnIdx]) && guard < 10);
+            }
+
+            if (onlineSession.active && onlineSession.isHost) {
+                broadcastOnlineAction({
+                    id: 'move_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                    type: 'move',
+                    color,
+                    idx,
+                    fromStep: startStep,
+                    toStep: endStep,
+                    captured: capturedTargets
+                });
+            }
+
+            refreshTurnState();
+        }
+
+        function advanceTurn() {
+            match.hasRolled = false;
+            match.animating = false;
+            match.sixStreak = 0;
+
+            let guard = 0;
+            do {
+                match.turnIdx = (match.turnIdx + 1) % match.activePlayers.length;
+                guard++;
+            } while (match.finishOrder.includes(match.activePlayers[match.turnIdx]) && guard < 10);
+
+            if (onlineSession.active && onlineSession.isHost) {
+                broadcastOnlineAction({
+                    id: 'sync_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                    type: 'sync'
+                });
+            }
+
+            refreshTurnState();
+        }
+
+        function concludeMatch() {
+<!-- ... existing code ... -->
+        document.addEventListener('DOMContentLoaded', () => {
+            try {
+                renderLobbyRoster();
+                ssdPeerEngine.init();
+
+                const tabOfflineBtn = document.getElementById('tabOfflineBtn');
+                const tabOnlineBtn = document.getElementById('tabOnlineBtn');
+                const offlinePanel = document.getElementById('offlinePanel');
+                const onlinePanel = document.getElementById('onlinePanel');
+
+                function switchLobbyTab(mode) {
+                    if (mode === 'online') {
+                        tabOnlineBtn.classList.add('active');
+                        tabOfflineBtn.classList.remove('active');
+                        onlinePanel.classList.remove('hidden');
+                        offlinePanel.classList.add('hidden');
+                    } else {
+                        tabOfflineBtn.classList.add('active');
+                        tabOnlineBtn.classList.remove('active');
+                        offlinePanel.classList.remove('hidden');
+                        onlinePanel.classList.add('hidden');
+                    }
+                }
+
+                tabOfflineBtn.addEventListener('click', () => switchLobbyTab('offline'));
+                tabOnlineBtn.addEventListener('click', () => switchLobbyTab('online'));
+
+                // Handle URL query parameter ?room=XXXXXX for 1-tap friend invite links
+                try {
+                    const params = new URLSearchParams(window.location.search);
+                    const invitedRoom = (params.get('room') || '').trim().toUpperCase();
+                    if (invitedRoom.length === 6) {
+                        switchLobbyTab('online');
+                        const codeInput = document.getElementById('joinRoomCodeInput');
+                        if (codeInput) codeInput.value = invitedRoom;
+                        setOnlineFeedback(`Invite code ${invitedRoom} detected — connecting...`, false);
+
+                        ssdPeerEngine.onBrokerReady(() => {
+                            if (!onlineSession.active) {
+                                joinOnlineRoom(invitedRoom);
+                            }
+                        });
+                    }
+                } catch (urlErr) {}
+
+                // Online Room Buttons
+                document.getElementById('createOnlineRoomBtn').addEventListener('click', () => createOnlineRoom(0));
+                document.getElementById('joinOnlineRoomBtn').addEventListener('click', () => joinOnlineRoom());
+                document.getElementById('leaveRoomBtn').addEventListener('click', () => leaveOnlineRoom(true));
+                document.getElementById('startOnlineMatchBtn').addEventListener('click', launchOnlineMatchAsHost);
+<!-- ... existing code ... -->
+                // Stealth Trigger 2: Double-tap v4.0 in bottom-right footer
+                let verTapCount = 0;
+                let verTapTimer = null;
+                document.getElementById('secretVersionTrigger').addEventListener('click', () => {
+                    verTapCount++;
+                    clearTimeout(verTapTimer);
+                    verTapTimer = setTimeout(() => { verTapCount = 0; }, 800);
+                    if (verTapCount >= 2) {
+                        verTapCount = 0;
+                        if (!onlineSession.active || onlineSession.isHost) {
+                            openDirectorModal();
+                        }
+                    }
+                });
+
+                document.getElementById('closeDirectorBtn').addEventListener('click', hideDirectorModal);
+                document.getElementById('directorAudioToggle').addEventListener('change', (e) => {
+                    soundDirector.setMuted(!e.target.checked);
+                });
+
+                document.getElementById('applyDirectorBtn').addEventListener('click', () => {
+                    const chosen = document.querySelector('input[name="riggedLoser"]:checked');
+                    designatedLoser = chosen ? chosen.value : 'none';
+                    const dot = document.getElementById('stealthArmedDot');
+                    if (dot) dot.classList.toggle('armed', designatedLoser !== 'none');
+
+                    if (onlineSession.active && onlineSession.isHost && onlineSession.roomData) {
+                        onlineSession.roomData.riggedLoser = designatedLoser;
+                        ssdPeerEngine.broadcastFromHost(onlineSession.roomData);
+                    }
+                    hideDirectorModal();
+                });
+
+                // Start Offline Match
+<!-- ... existing code ... -->
